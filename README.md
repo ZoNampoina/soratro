@@ -1,4 +1,14 @@
 # SORATRO
+
+## Version 0.12.0 · Nouvelle partition à partir de média
+
+Dans **Nouvelle partition → Nouvelle partition à partir de média**, choisissez une source :
+
+- **Fichier audio local** : analyse hors ligne d’une mélodie monodique (voix ou instrument isolé), jusqu’à 15 minutes et 80 Mo. Le fichier n’est pas envoyé en ligne. Ce mode ne sépare pas les instruments d’un mix.
+- **Lien YouTube public** : transcription expérimentale via Gemini. Une clé API personnelle est requise et n’est pas conservée. Le lien est transmis à Google pour analyse. Selon le modèle et le quota, ce mode peut échouer ; l’import local reste disponible.
+
+Relisez les premières notes et vérifiez la dernière position détectée, puis corrigez le tempo, la mesure ou le **Do de référence**. La tonalité modifie les syllabes Solfa sans transposer les hauteurs du piano roll. La validation crée un nouveau projet et ne touche pas aux partitions existantes. Les notes restent éditables dans le piano roll ou la partition.
+
 ## Version 0.11.0
 
 L’audio de référence se charge depuis **Composition → Audio de référence → Importer / régler l’audio**. Sa forme d’onde partage le curseur musical. Configurez le BPM ou plusieurs ancrages (instant source = mesure/temps), puis enregistrez au clavier pendant son écoute. Audio maître suit le tempo du fichier ; SORATRO maître adapte sa durée avec un traitement WSOLA local qui conserve la hauteur. Le précompte peut être désactivé.
