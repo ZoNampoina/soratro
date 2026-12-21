@@ -2,6 +2,7 @@ import {clickHeader} from './helpers';
 import {test,expect,type Page} from '@playwright/test';
 import {loadScore} from './helpers';
 import {largeScore} from '../fixtures/large-score';
+import {engraveProject} from '../../src/score/engraving';
 
 test('Twenty mode changes preserve Piano Roll, zoom, both scroll axes, track and selection',async({page})=>{
   await page.goto('./');await page.getByRole('button',{name:/^Ouvrir l’étude SATB/}).click();
@@ -49,9 +50,9 @@ test('Panel space, exact immersion restore, resizing and device preferences surv
 test('100-measure score: last page, responsive export, dynamic paper, page navigation and desktop resize',async({page},info)=>{
   const p=largeScore();const started=Date.now();
   await loadScore(page,p);await page.getByRole('button',{name:'Partition',exact:true}).click();
-  const loadedMs=Date.now()-started,pages=await page.locator('.composition .engraved-page').count();expect(pages).toBeGreaterThanOrEqual(10);await info.attach('100-measures-performance',{body:JSON.stringify({loadedMs,notes:2400,pages}),contentType:'application/json'});
+  const loadedMs=Date.now()-started,pages=await page.locator('.composition .engraved-page').count();expect(pages).toBe(engraveProject({...p,lyrics:[]}).pages.length);expect(pages).toBeGreaterThan(1);await info.attach('100-measures-performance',{body:JSON.stringify({loadedMs,notes:2400,pages}),contentType:'application/json'});
   await page.locator('.composition .score-viewport').evaluate(el=>{el.scrollTop=el.scrollHeight;});
-  await expect(page.locator('.composition .engraved-page').last()).toBeInViewport();
+  await expect(page.locator('.composition .engraved-page').last()).toBeInViewport();await expect(page.locator('.composition .engraved-page').last().getByRole('button',{name:'Mesure 100',exact:true})).toHaveCount(1);
   await clickHeader(page,'PDF / Export');
   const dialog=page.locator('dialog');const bounds=(await dialog.boundingBox())!;
   expect(bounds.width).toBeGreaterThan(900);expect(bounds.y).toBeGreaterThanOrEqual(12);expect(bounds.y+bounds.height).toBeLessThanOrEqual(948);
