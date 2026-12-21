@@ -6,6 +6,7 @@ import {rhythmicScore} from '../fixtures/rhythmic-score';
 for(const viewport of [{width:1920,height:1080},{width:1366,height:768},{width:390,height:844},{width:740,height:390}]){
   test(`Command ribbon leaves room for the score at ${viewport.width}×${viewport.height}`,async({page},info)=>{
     await page.setViewportSize(viewport);await loadScore(page,rhythmicScore());
+    if(viewport.width<=760)await clickHeader(page,"Interface classique");
     await page.getByRole('button',{name:'Partition',exact:true}).click();
     const ribbon=page.getByRole('region',{name:'Ruban de commandes'}),score=page.locator('.composition .score-viewport');
     await expect(ribbon).toBeVisible();
