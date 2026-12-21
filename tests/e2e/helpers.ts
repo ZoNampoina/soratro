@@ -22,3 +22,15 @@ export async function clickHeader(page:Page,name:string){
  }
  await page.getByRole('button',{name,exact:true}).click();
 }
+
+/** Open the same layout dialog using the entry point offered by the current interface. */
+export async function openScoreLayout(page:Page){
+  await page.getByRole('button',{name:'Partition',exact:true}).click();
+  const quick=page.getByRole('region',{name:'Accès rapides'});
+  if(await quick.isVisible()){
+    await quick.getByRole('button',{name:'Mise en page',exact:true}).click();
+  }else{
+    await page.getByRole('tab',{name:'Mise en page de la partition',exact:true}).click();
+  }
+  return page.locator('dialog');
+}

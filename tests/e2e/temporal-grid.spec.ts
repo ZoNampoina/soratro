@@ -1,11 +1,10 @@
 import {clickHeader} from './helpers';
-import {test,expect,type Locator,type Page} from '@playwright/test';
+import {test,expect,type Locator} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {rhythmicScore} from '../fixtures/rhythmic-score';
 import {engraveProject} from '../../src/score/engraving';
-import {loadScore,currentProject} from './helpers';
+import {loadScore,currentProject,openScoreLayout as layout} from './helpers';
 
-async function layout(page:Page){await page.getByRole('button',{name:'Partition',exact:true}).click();await page.getByRole('tab',{name:'Mise en page de la partition'}).click();return page.locator('dialog');}
 async function parameters(d:Locator,open:boolean,width:number){if(width<=760)await d.getByRole('button',{name:open?'Paramètres de mise en page':'Fermer les paramètres de mise en page',exact:true}).click();}
 async function punctuationProof(root:Locator){
  return root.locator('[data-score-role="rhythm"]').evaluateAll(async nodes=>{
