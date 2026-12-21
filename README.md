@@ -1,5 +1,12 @@
 # SORATRO
 
+## Version 0.13.0 · Atelier plus accessible
+
+- Mobile : Piano Roll, Solfa, voix active et clavier à portée de main. Le bouton Outils ouvre les groupes de commandes sans réduire en permanence la zone musicale. Touchez une note puis Modifier la sélection pour corriger le degré, la hauteur ou la durée.
+- Le menu Projet et paramètres permet de revenir à l’interface classique sans effacer les préférences existantes.
+- PC : Ctrl+K (Cmd+K sur Mac) ou Commandes ouvre une recherche d’actions. Accédez à l’édition Solfa, aux paroles, à la mise en page et à l’export sans faire défiler le ruban.
+- La bibliothèque filtre les titres, même sans accents. Pas de modification du format de projet ni de migration IndexedDB.
+
 ## Version 0.12.0 · Nouvelle partition à partir de média
 
 Dans **Nouvelle partition → Nouvelle partition à partir de média**, choisissez une source :
