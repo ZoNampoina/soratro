@@ -61,10 +61,15 @@ test('Round dots and descending commas share exact SATB anchors without collidin
   const svg=pageSVG(doc.pages[0]);assert.match(svg,/<circle[^>]+data-rhythm-kind="half"/);assert.match(svg,/<path[^>]+data-rhythm-kind="third"/);
  }
 });
-test('Long lyric constraints are reported before any overflowing page can be rendered; source remains exact',()=>{
- const p=fixture('4/4',1,7);p.lyrics=[{id:'long-text',trackId:'soprano',text:'Une très longue syllabe',syllables:[{text:'Antananarivorenivohitr’iMadagasikara',noteId:p.tracks[0].events[0].id}]}];
- const before=structuredClone(p);assert.throws(()=>engraveProject(p),/mm nécessaires.*mm disponibles/);assert.deepEqual(p,before);
- p.layout.measuresPerSystem=1;p.layout.orientation='landscape';const doc=engraveProject(p);assert.deepEqual(doc.warnings,[]);for(const s of doc.systems)assert.ok(s.x+s.width<=doc.pages[s.page].width-p.layout.margin*PX_PER_MM+1e-7);
+test('Long lyrics fit inside the available lane and never reject the musical measure grid',()=>{
+ const p=fixture('4/4',1,7),music=engraveProject(p);
+ p.lyrics=[{id:'long-text',trackId:'soprano',text:'Une très longue syllabe',syllables:[{text:'Antananarivorenivohitr’iMadagasikara',noteId:p.tracks[0].events[0].id}]}];
+ const before=structuredClone(p),doc=engraveProject(p);
+ assert.deepEqual(doc.warnings,music.warnings);
+ assert.deepEqual(doc.systems.map(s=>s.measures),music.systems.map(s=>s.measures));
+ const lyric=doc.systems[0].ops.find(o=>o.kind==='text'&&o.role==='lyric'&&o.objectId==='long-text'&&o.centerX!==undefined);
+ assert.ok(lyric&&lyric.kind==='text'&&lyric.size<p.layout.lyricSize);
+ assert.deepEqual(p,before);
 });
 test('Old projects and density settings round-trip exactly with the existing schema',async()=>{
  const legacy=fixture();delete legacy.layout.horizontalDensity;const before=structuredClone(legacy);assert.deepEqual(migrateProject(legacy),before);assert.deepEqual(await decodeProject(await encodeProject(legacy)),before);

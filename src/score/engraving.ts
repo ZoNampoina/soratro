@@ -5,6 +5,7 @@ import {convertSolfa} from '../solfa/converter.ts';
 import {textWidth} from './font-metrics.ts';
 import {DEFAULT_SOLFA,displayLayout,type SolfaDisplay} from './display.ts';
 import {lyricPlacements} from '../lyrics/shared.ts';
+import {fitLyricAnchors,lyricLane,MUSIC_BOTTOM,type LyricAnchor} from './lyric-lane.ts';
 import {decorationFontKey,decorationWidth,decorationText,defaultHeader,defaultFooter,showDecoration,PRINT_FONT_URLS,type FontKey} from './decorations.ts';
 import {NAVIGATION_LABELS} from '../music/navigation.ts';
 import {musicalSymbol} from './music-symbols.ts';
@@ -59,11 +60,19 @@ function engraveDocument(source:Project,selection:{first:number;last:number}|und
   const project={...source,layout:displayLayout(source.layout,display)},layout=project.layout,size=paperSize(project),margin=layout.margin*PX_PER_MM,first=selection?.first??1,last=selection?.last??measureCount(project),count=last-first+1;
   if(count<=0||count>10000)throw new Error('Sélection de partition invalide.');
   const doc:ScoreDocument={pages:[],systems:[],measureCount:count,warnings:[]},notes=project.tracks.flatMap(t=>t.events),noteIndex=new Map(notes.map(n=>[n.id,n])),placements=lyricPlacements(project),geometries=new Map<number,MeasureGeometry>();
-  const labels=layout.voiceLabels??'first',labelWidths=labels==='never'?[]:project.tracks.filter(t=>t.shortName).map(t=>textWidth(t.shortName,12)+10),verseWidths=placements.filter(l=>l.line.kind!=='common').map(l=>textWidth(l.line.kind==='refrain'?'R.':String(l.line.verse??1)+'.',8)+10),gutter=Math.max(0,...labelWidths,...verseWidths),available=size.width-margin*2-gutter;
+  const labels=layout.voiceLabels??'first',labelWidths=labels==='never'?[]:project.tracks.filter(t=>t.shortName).map(t=>textWidth(t.shortName,12)+10),gutter=Math.max(0,...labelWidths),available=size.width-margin*2-gutter;
+  const trackLyrics=project.tracks.map((_,ti)=>placements.filter(p=>p.trackIndex===ti).map(({line,common})=>({
+    line,common,syllables:line.syllables.flatMap(s=>{
+      const linked=(s.noteIds??(s.noteId?[s.noteId]:[])).flatMap(id=>noteIndex.get(id)??[]);
+      if(!linked.length)return [];
+      return [{start:Math.min(...linked.map(noteStart)),end:Math.max(...linked.map(n=>noteStart(n)+noteDuration(n))),value:s.text+(s.hyphenAfter?'-':''),melisma:linked.length>1}];
+    }),
+  })));
   if(available<40)throw new Error('La zone musicale est trop étroite. Réduisez les marges ou raccourcissez/masquez les noms des voix.');
   for(let bar=first;bar<=last;bar++)geometries.set(bar,temporalGeometry(project,bar,display));
   const above=project.tracks.map(t=>project.indications.some(i=>(['breath','fermata','accent','tenuto'].includes(i.kind)||i.trackId||i.trackIds?.length)&&(!i.trackId&&!i.trackIds?.length||i.trackId===t.id||i.trackIds?.includes(t.id)))?14:0);
-  const voiceHeights=project.tracks.map((t,i)=>Math.max(layout.voiceGap,layout.noteSize+18+above[i]+(t.events.some(n=>convertSolfa(n.midiPitch,project.tonic).octave<0)?5:0)+placements.filter(l=>l.trackIndex===i).length*(layout.lyricSize+7))),voiceY=voiceHeights.map((_,i)=>voiceHeights.slice(0,i).reduce((a,b)=>a+b,0)),musicHeight=voiceHeights.reduce((a,b)=>a+b,0);
+  const lyricClearance=project.tracks.map(t=>project.indications.some(i=>['crescendo','diminuendo'].includes(i.kind)&&(!i.trackId&&!i.trackIds?.length||i.trackId===t.id||i.trackIds?.includes(t.id)))?13: MUSIC_BOTTOM);
+  const voiceHeights=project.tracks.map((t,i)=>Math.max(layout.voiceGap,layout.noteSize+18+above[i]+(lyricClearance[i]-MUSIC_BOTTOM)+(t.events.some(n=>convertSolfa(n.midiPitch,project.tonic).octave<0)?5:0))),voiceY=voiceHeights.map((_,i)=>voiceHeights.slice(0,i).reduce((a,b)=>a+b,0)),musicHeight=voiceHeights.reduce((a,b)=>a+b,0);
   const header=layout.header??defaultHeader(project),footer=layout.footer??defaultFooter(project);let pageY=0,pageBottom=0;
   function newPage(){const page:ScorePage={index:doc.pages.length,...size,ops:[],systems:[]};doc.pages.push(page);const head=showDecoration(layout.headerOn??'first',page.index)?decorationOps(project,header,page.index,0,size.width,margin,'header'):{ops:[],height:0};page.ops.push(...head.ops.map(op=>({...op,y:op.y+margin})));const foot=showDecoration(layout.footerOn??'all',page.index)?decorationOps(project,footer,page.index,0,size.width,margin,'footer'):{ops:[],height:0};pageY=margin+head.height+(head.height?(layout.headerGap??16):0);pageBottom=size.height-margin-foot.height-(layout.footerGap??16);return page;}
   const padding=(bar:number)=>[(project.repeats.some(r=>r.startMeasure===bar)?20:8/(layout.horizontalDensity??1))+(geometries.get(bar)?.leadingPadding??0),project.repeats.some(r=>r.endMeasure===bar)?20:8/(layout.horizontalDensity??1)];
@@ -101,7 +110,10 @@ function engraveDocument(source:Project,selection:{first:number;last:number}|und
   }
   const annotation=(bar:number)=>[...(display.markers?project.markers.filter(m=>m.measure===bar).map(m=>m.label):[]),...project.tempoMap.filter(t=>t.measure===bar).map(t=>tempoLabel(project.settings.tempoUnit)+' = '+Number((t.bpm/unitBeats(project.settings.tempoUnit)).toFixed(2))),...project.signatureMap.filter(s=>s.measure===bar).map(s=>s.signature)].filter(Boolean).join(' · ');
   let page=newPage();
-  for(const plan of plans){const {group,requested,next}=plan;if(layout.pageBreaks?.includes(group[0]-1)&&page.systems.length)page=newPage();
+  for(const plan of plans){const {group,requested,next}=plan;
+    const groupStart=geometries.get(group[0])!.begin,groupEnd=geometries.get(group.at(-1)!)!.end;
+    const systemLyrics=trackLyrics.map(rows=>rows.map(row=>({...row,syllables:row.syllables.filter(s=>s.start<groupEnd&&s.end>groupStart)})).filter(row=>row.syllables.length));
+    if(layout.pageBreaks?.includes(group[0]-1)&&page.systems.length)page=newPage();
     const alignment=layout.systemAlignments?.[group[0]]??layout.systemAlignment??'auto',family=planFamilies.get(plan);
     const preferred=family?.preferred??group.map(bar=>barWidth(bar)),minimum=family?.minimum??group.map(bar=>barWidth(bar,true));
     const fill=alignment==='full'||alignment==='auto'&&(!!family||next<=last||group.length===requested),fitted=fitWidths(preferred,minimum,fill,group[0]),widths=fitted.slice(0,group.length),total=fitted.reduce((a,b)=>a+b,0),offset=alignment==='center'||alignment==='natural'&&labels==='never'?Math.max(0,(available-total)/2):0;
@@ -112,10 +124,15 @@ function engraveDocument(source:Project,selection:{first:number;last:number}|und
     let x=system.x+gutter;
     for(const [bi,bar] of group.entries()){
       const [left,right]=padding(bar),m=measureAt(project,bar),geometry=geometries.get(bar)!,width=widths[bi],scale=(width-left-right)/geometry.width,y=pageY+top,barHeight=musicHeight-8;const position:EngravedMeasure={number:bar,x,y,width,height:barHeight,geometry,scale,inset:left};system.measures.push(position);
+      // Barlines remain in the musical band and leave every lyric lane open.
+      const barline=(bx:number,stroke:number,meta:OpMeta={})=>voiceY.forEach((dy,i)=>{
+        const start=y+dy,end=start+above[i]+layout.noteSize+MUSIC_BOTTOM;
+        line(ops,bx,start,bx,end,stroke,'#37333e',meta);
+      });
       const at=(beat:number,center=false,trackId?:string)=>x+left+(center?noteX(geometry,beat,scale,trackId):beatToScoreX(geometry,beat)*scale);
       const num=layout.numbering,showNumber=!num||num.mode==='measure'||num.mode==='system'&&bi===0||num.mode==='page'&&bi===0&&!page.systems.length;
       if(display.measureNumbers&&showNumber){const value=(num?.prefix??'')+String(bar+(num?.start??1)-1-(num?.pickupZero&&project.settings.pickupBeats?1:0))+(bar===1&&project.settings.pickupBeats?' · levée':'');text(ops,value,num?.position==='left'?x-10:x+3,num?.position==='below'?y+barHeight+(num.gap??8)+num.size:pageY+top-(num?.gap??8),num?.size??9,{role:'number',measure:bar,beat:m.start},num?.color??'#77717d');}
-      if(display.separators!=='none')line(ops,x,y,x,y+barHeight,.9,'#37333e',{measure:bar});annotations[bi].forEach((s,i)=>text(ops,s,x+3,pageY+11+i*15,10,{measure:bar}));
+      if(display.separators!=='none')barline(x,.9,{measure:bar});annotations[bi].forEach((s,i)=>text(ops,s,x+3,pageY+11+i*15,10,{measure:bar}));
       for(const [ti,track] of project.tracks.entries()){
         const baseline=y+voiceY[ti]+above[ti]+layout.noteSize,fontSize=layout.noteSize,cells=layoutMeasure(project,ti,bar-1,geometry.width,geometry);
         for(const cell of cells){const meta:OpMeta={role:'note',trackId:track.id,measure:bar,beat:cell.beat,timeX:at(cell.beat),centerX:at(cellCenterBeat(cell)),cellEnd:cell.endBeat};if(cell.kind==='rest'&&!display.rests||cell.kind==='hold'&&!display.holds)continue;
@@ -127,25 +144,46 @@ function engraveDocument(source:Project,selection:{first:number;last:number}|und
           else if(boundary.label==='.')ops.push({...halfPunctuation(bx,baseline,layout),...meta});
           else text(ops,boundary.label,bx-punctuationInkCenter(boundary.label,punctuation.size),baseline,punctuation.size,meta,punctuation.color,{strokeWidth:punctuation.strokeWidth});
         }
-        const own=placements.filter(l=>l.trackIndex===ti);own.forEach(({line:l,common},li)=>{const lyricY=baseline+layout.lyricSize+10+li*(layout.lyricSize+7);if(bar===group[0])text(ops,l.kind==='refrain'?'R.':l.kind==='common'?'':String(l.verse??1)+'.',system.x+5,lyricY,8,{role:'lyric',objectId:l.id},'#77717d');
-          for(const s of l.syllables){const ids=s.noteIds??(s.noteId?[s.noteId]:[]),linked=ids.map(key=>noteIndex.get(key)).filter(n=>!!n);if(!linked.length)continue;const start=Math.min(...linked.map(noteStart)),end=Math.max(...linked.map(n=>noteStart(n)+noteDuration(n))),sx=start>=m.start?at(cellCenterBeat(cells.find(c=>Math.abs(c.beat-start)<1e-7)??{beat:start,endBeat:start})):at(m.start),ex=at(Math.min(m.end,end));const meta:OpMeta={role:'lyric',objectId:l.id,trackId:common?undefined:l.trackId,measure:bar,beat:start};
-            if(start>=m.start-1e-7&&start<m.end-1e-7){const value=s.text+(s.hyphenAfter?'-':''),w=textWidth(value,layout.lyricSize);text(ops,value,sx-w/2,lyricY,layout.lyricSize,meta);if(ids.length>1&&ex>sx+w/2+8)line(ops,sx+w/2+4,lyricY+2,ex,lyricY+2,.65,'#8d8492',meta);}else if(ids.length>1&&start<m.start&&end>m.start)line(ops,x+left,lyricY+2,ex,lyricY+2,.65,'#8d8492',meta);
+        const own=systemLyrics[ti];
+        const centers=own.length?new Map(cells.filter(c=>c.kind==='note').map(c=>[Math.round(c.beat*1e7),at(cellCenterBeat(c))])):undefined;
+        own.forEach(({line:l,common,syllables},li)=>{
+          const lane=lyricLane(baseline,y+voiceY[ti]+voiceHeights[ti],li,own.length,layout.lyricSize,lyricClearance[ti]);
+          const label=l.kind==='refrain'?'R.':l.kind==='common'?'':String(l.verse??1)+'.',labelSize=Math.min(8,lane.size),labelWidth=textWidth(label,labelSize);
+          if(bar===group[0]){
+            const lx=gutter>=labelWidth+7?system.x+4:x-labelWidth-4;
+            if(lx>=margin)text(ops,label,lx,lane.baseline,labelSize,{role:'lyric',objectId:l.id},'#77717d');
           }
+          const anchors:LyricAnchor[]=[],carry:{beat:number;end:number}[]=[];
+          const leftBound=x+left*.5,rightBound=x+width-right*.5;
+          for(const s of syllables){
+            if(s.start>=geometry.end-1e-7||s.end<=geometry.begin+1e-7)continue;
+            const end=s.melisma?Math.min(rightBound,at(Math.min(geometry.end,s.end))):0;
+            if(s.start>=geometry.begin-1e-7)anchors.push({value:s.value,x:centers?.get(Math.round(s.start*1e7))??at(s.start,true,track.id),beat:s.start,end});
+            else if(s.melisma)carry.push({beat:s.start,end});
+          }
+          const marks=fitLyricAnchors(anchors,leftBound,rightBound,lane.size);
+          const meta=(beat:number):OpMeta=>({role:'lyric',objectId:l.id,trackId:common?undefined:l.trackId,measure:bar,beat});
+          const extender=(a:number,b:number,beat:number)=>{if(b>a+2)line(ops,a,lane.baseline+Math.min(2,lane.size*.15),b,lane.baseline+Math.min(2,lane.size*.15),.65,'#8d8492',meta(beat));};
+          marks.forEach((word,i)=>{
+            text(ops,word.value,word.x-word.width/2,lane.baseline,word.size,{...meta(word.beat),centerX:word.x});
+            extender(word.x+word.width/2+3,Math.min(word.end,marks[i+1]?marks[i+1].x-marks[i+1].width/2-3:rightBound),word.beat);
+          });
+          carry.forEach(s=>extender(leftBound,Math.min(s.end,marks[0]?marks[0].x-marks[0].width/2-3:rightBound),s.beat));
         });
       }
       for(const i of project.indications.filter(i=>i.measure===bar)){const beat=Math.min(m.end-.0001,m.start+(i.beat??0)),ix=at(beat,i.kind!=='breath'),meta:OpMeta={role:'symbol',measure:bar,objectId:i.id,beat};const trackIds=i.trackIds?.length?i.trackIds:i.trackId?[i.trackId]:project.tracks.map(t=>t.id);
         if(i.symbol==='segno'||i.symbol==='coda')drawSymbol(ops,i.symbol,ix,pageY+top-12,meta);
         else if(i.kind==='breath'||i.kind==='fermata'||i.kind==='accent'||i.kind==='tenuto'){for(const key of trackIds){const ti=project.tracks.findIndex(t=>t.id===key);if(ti>=0)drawSymbol(ops,i.kind,ix,y+voiceY[ti]+above[ti]-1,{...meta,trackId:key});}}
         else if(i.kind==='crescendo'||i.kind==='diminuendo'){/* Spanning wedges are drawn once per system below. */}
-        else if(i.kind==='final'){line(ops,x+width-4,y,x+width-4,y+barHeight,2,'#37333e',meta);}
+        else if(i.kind==='final'){barline(x+width-4,2,meta);}
         else if(!i.trackId&&!i.trackIds?.length){const row=project.indications.filter(o=>o.measure===bar&&!o.trackId&&!o.trackIds?.length&&!['breath','fermata','crescendo','diminuendo','accent','tenuto','final'].includes(o.kind)).findIndex(o=>o.id===i.id),value=i.symbol?NAVIGATION_LABELS[i.symbol]:i.text;text(ops,value,Math.max(x+3,Math.min(x+width-textWidth(value,10)-3,ix)),pageY+11+(annotations[bi].length+row)*15,10,meta);}
         else if(i.trackId||i.trackIds?.length)for(const key of trackIds){const ti=project.tracks.findIndex(t=>t.id===key);if(ti>=0)text(ops,i.text,Math.min(x+width-textWidth(i.text,10)-3,ix),y+voiceY[ti]+above[ti]-6,10,{...meta,trackId:key});}
       }
       const repeatStart=project.repeats.find(r=>r.startMeasure===bar),repeatEnd=project.repeats.find(r=>r.endMeasure===bar);
-      if(repeatStart){line(ops,x+3,y,x+3,y+barHeight,1.7);project.tracks.forEach((_,ti)=>{for(const dy of [-4,4])ops.push({kind:'circle',x:x+8,y:y+voiceY[ti]+layout.noteSize-5+dy,radius:1.3});});}
-      if(repeatEnd){line(ops,x+width-3,y,x+width-3,y+barHeight,1.7);text(ops,'×'+repeatEnd.times,x+width-24,pageY+top-8,9);project.tracks.forEach((_,ti)=>{for(const dy of [-4,4])ops.push({kind:'circle',x:x+width-9,y:y+voiceY[ti]+layout.noteSize-5+dy,radius:1.3});});}
+      if(repeatStart){barline(x+3,1.7);project.tracks.forEach((_,ti)=>{for(const dy of [-4,4])ops.push({kind:'circle',x:x+8,y:y+voiceY[ti]+layout.noteSize-5+dy,radius:1.3});});}
+      if(repeatEnd){barline(x+width-3,1.7);text(ops,'×'+repeatEnd.times,x+width-24,pageY+top-8,9);project.tracks.forEach((_,ti)=>{for(const dy of [-4,4])ops.push({kind:'circle',x:x+width-9,y:y+voiceY[ti]+layout.noteSize-5+dy,radius:1.3});});}
       for(const r of project.repeats){const a=r.firstEndingStart!==undefined&&bar>=r.firstEndingStart&&bar<=r.endMeasure,b=r.secondEndingEnd!==undefined&&bar>r.endMeasure&&bar<=r.secondEndingEnd;if(a||b){line(ops,x,pageY+top-21,x+width,pageY+top-21,.6);if(bar===(a?r.firstEndingStart:r.endMeasure+1)){line(ops,x,pageY+top-21,x,pageY+top-13,.6);text(ops,a?(r.times>2?'1-'+(r.times-1):'1')+'.':'2.',x+3,pageY+top-23,9);}}}
-      x+=width;if(display.separators!=='none')line(ops,x,y,x,y+barHeight,.9,'#37333e',{measure:bar});
+      x+=width;if(display.separators!=='none')barline(x,.9,{measure:bar});
     }
     const systemStart=system.measures[0].geometry.begin,systemEnd=system.measures.at(-1)!.geometry.end;
     const systemX=(beat:number)=>{const m=system.measures.find(m=>beat>=m.geometry.begin&&beat<m.geometry.end)??system.measures.at(-1)!;return m.x+m.inset+beatToScoreX(m.geometry,beat)*m.scale;};

@@ -101,7 +101,7 @@ export function PageLayout({project:p,measure,onClose,update,notice,initialTarge
      <small>La réserve des étiquettes est commune aux lignes. Jamais libère la zone SATB sans décaler une ligne isolée.</small>
      <label>Espacement des voix<NumericInput aria-label="Espacement des voix" min={20} max={70} value={draft.voiceGap} onValueChange={n=>setting('voiceGap',n)}/></label>
      <label>Présentation des paroles<select aria-label="Présentation des paroles" value={draft.lyricPlacement==='voice'?'voice':'auto'} onChange={e=>setting('lyricPlacement',e.target.value as PageSettings['lyricPlacement'])}><option value="auto">Regrouper les textes liés compatibles</option><option value="voice">Une ligne par voix</option></select></label>
-     <small>Les liens de syllabes sont conservés. Des rythmes différents restent présentés sur des lignes distinctes.</small>
+     <small>Les paroles s’ajustent sous les notes sans déplacer la musique. Si plusieurs couplets sont trop serrés, augmentez l’espacement des voix.</small>
     </>}
     {tab==='En-tête'&&<><CreditEditor value={credits} change={value=>{setCredits(value);if(value.contributors.some(c=>c.visible&&c.name&&['arranger','harmonizer','adapter'].includes(c.role))&&!fields('header').some(d=>d.field==='credits'))setting('header',[...fields('header'),decoration('credits','left',3)]);}}/>{decorationEditor('header')}</>}
     {tab==='Pied de page'&&decorationEditor('footer')}
