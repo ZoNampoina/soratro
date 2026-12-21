@@ -1,0 +1,47 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {createProject,makeNote} from '../../src/music/model';
+import {clickHeader,currentProject,loadScore,openScoreLayout} from './helpers';
+
+test('Adding and editing lyric syllables leaves an applied page layout unchanged',async({page},info)=>{
+  const p=createProject({title:'Paroles sous les notes',tonic:'C',timeSignature:'4/4'});
+  p.settings.measureCount=12;
+  p.tracks.forEach((t,i)=>t.events=Array.from({length:48},(_,b)=>makeNote(t.id,60-i*4+b%4,b,1,p.tempo)));
+  await loadScore(page,p);
+  const layout=await openScoreLayout(page);
+  await layout.getByLabel('Mesures par ligne',{exact:true}).fill('3');
+  await layout.getByRole('button',{name:'Voix et paroles',exact:true}).click();
+  await layout.getByLabel('Espacement des voix',{exact:true}).fill('43');
+  await layout.getByRole('button',{name:'Appliquer la mise en page'}).click();
+  const before=await currentProject(page);
+  const score=page.locator('.composition');
+  const geometry=()=>score.locator('rect[aria-label^="Mesure "],text[data-note-id]').evaluateAll(nodes=>nodes.map(node=>[node.getAttribute('data-measure'),node.getAttribute('data-note-id'),node.getAttribute('x'),node.getAttribute('y'),node.getAttribute('width')]));
+  const initial=await geometry();
+  expect(initial.length).toBeGreaterThan(12);
+  await page.getByRole('button',{name:'Paroles',exact:true}).first().click();
+  await page.getByRole('button',{name:'+ Couplet'}).click();
+  await page.getByLabel('Texte des paroles').fill('Ry tanin-dra-za-na ma-la-la');
+  await page.getByRole('button',{name:'Découper',exact:true}).click();
+  await page.getByRole('button',{name:'Aligner dès le curseur'}).click();
+  const lyric=score.getByText('Ry',{exact:true});
+  await expect(lyric).toBeVisible();
+  expect(await geometry()).toEqual(initial);
+  const placement=await lyric.evaluate(node=>{
+    const lyric=node as SVGGraphicsElement,box=lyric.getBBox(),svg=lyric.closest('svg')!;
+    const note=[...svg.querySelectorAll('text[data-note-id]')].find(n=>n.getAttribute('data-center-x')===lyric.getAttribute('data-center-x')&&n.getAttribute('data-track-id')===lyric.getAttribute('data-track-id'));
+    const y=Number(note?.getAttribute('y')??NaN);
+    const bars=[...svg.querySelectorAll('line')].filter(o=>o.getAttribute('x1')===o.getAttribute('x2'));
+    return {below:Number.isFinite(y)&&box.y>y,collision:bars.some(bar=>Number(bar.getAttribute('x1'))>=box.x&&Number(bar.getAttribute('x1'))<=box.x+box.width&&Number(bar.getAttribute('y1'))<box.y+box.height&&Number(bar.getAttribute('y2'))>box.y)};
+  });
+  expect(placement).toEqual({below:true,collision:false});
+  const after=await currentProject(page);
+  expect(after.layout).toEqual(before.layout);
+  expect(after.tracks).toEqual(before.tracks);
+  await clickHeader(page,'PDF / Export');
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Ry',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('paroles-sous-notes.png')});
+  const waiting=page.waitForEvent('download');
+  await dialog.getByRole('button',{name:'Exporter PDF',exact:true}).click();
+  expect((await readFile((await (await waiting).path())!)).subarray(0,5).toString()).toBe('%PDF-');
+});
