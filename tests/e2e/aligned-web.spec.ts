@@ -1,13 +1,13 @@
 import {clickHeader} from './helpers';
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {createProject,makeNote} from '../../src/music/model';
-import {loadScore,currentProject} from './helpers';
+import {loadScore,currentProject,openScoreLayout as layout} from './helpers';
 function fixture(bars=7){const p=createProject({title:'Sept mesures · SORATRO 0.6',timeSignature:'4/4',tonic:'C'});p.settings.measureCount=bars;p.tracks.forEach(t=>t.events=Array.from({length:bars*4},(_,i)=>makeNote(t.id,[60,62,64,65][i%4],i,1,p.tempo)));return p;}
-async function layout(page:Page){await page.getByRole('button',{name:'Partition',exact:true}).click();await page.getByRole('tab',{name:'Mise en page de la partition'}).click();return page.locator('dialog');}
 const sizes=[{width:360,height:640},{width:390,height:844},{width:412,height:915},{width:740,height:390},{width:800,height:1280},{width:1366,height:768},{width:1440,height:900},{width:1920,height:1080}];
 for(const viewport of sizes)test(`Composition, staged layout, export and menus fit ${viewport.width}×${viewport.height}`,async({browser},info)=>{
  const mobile=viewport.width<=800,context=await browser.newContext({viewport,isMobile:mobile,hasTouch:mobile}),page=await context.newPage();const p=fixture();await loadScore(page,p);
+ if(viewport.width<=760)await clickHeader(page,'Interface classique');
  await page.getByRole('tab',{name:'Piano Roll',exact:true}).click();const roll=page.locator('.roll-viewport');expect((await roll.boundingBox())!.height).toBeGreaterThan(viewport.height<500?70:140);
  await page.getByRole('button',{name:'État du panneau des pistes'}).click();await page.getByRole('button',{name:'Masquer le clavier piano'}).click();expect((await roll.boundingBox())!.height).toBeGreaterThan(viewport.height<500?120:200);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width+1);

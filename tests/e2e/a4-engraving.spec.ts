@@ -2,12 +2,12 @@ import {clickHeader} from './helpers';
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {createProject,makeNote} from '../../src/music/model';
-import {loadScore,currentProject} from './helpers';
+import {loadScore,currentProject,openScoreLayout} from './helpers';
 
 for(const mobile of [false,true])for(const voices of [1,4])test(`A4 density, exact paper and multipage PDF persist with ${voices} voices on ${mobile?'Android viewport':'desktop'}`,async({browser},info)=>{
  const viewport=mobile?{width:390,height:844}:{width:1440,height:1000},context=await browser.newContext({viewport,isMobile:mobile,hasTouch:mobile}),page=await context.newPage(),p=createProject({title:'Gravure A4 '+voices,tonic:'C',timeSignature:'4/4'});
  p.tracks=p.tracks.slice(0,voices);p.settings.measureCount=31;p.tracks.forEach(t=>t.events=Array.from({length:124},(_,i)=>makeNote(t.id,60+i%4,i,1,p.tempo)));
- await loadScore(page,p);const before=await currentProject(page);await page.getByRole('button',{name:'Partition',exact:true}).click();await page.getByRole('tab',{name:'Mise en page de la partition'}).click();let d=page.locator('dialog');
+ await loadScore(page,p);const before=await currentProject(page);await openScoreLayout(page);let d=page.locator('dialog');
  if(mobile)await d.getByRole('button',{name:'Paramètres de mise en page',exact:true}).click();
  await d.getByRole('button',{name:'Mesures et alignement',exact:true}).click();const density=d.getByRole('slider',{name:'Densité horizontale (%)'});await expect(density).toHaveValue('100');
  const music=()=>d.locator('[data-note-id]').evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,x:n.getAttribute('x'),y:n.getAttribute('y'),size:n.getAttribute('font-size'),center:n.getAttribute('data-center-x')}))),initial=await music();await density.focus();await density.press('End');await expect(density).toHaveValue('150');expect(await music()).not.toEqual(initial);
@@ -23,7 +23,7 @@ for(const mobile of [false,true])for(const voices of [1,4])test(`A4 density, exa
 });
 test('An impossible requested count uses a temporary editable A4 grid without saving or exporting it',async({page})=>{
  const p=createProject({title:'Grille provisoire',tonic:'C',timeSignature:'4/4'});p.settings.measureCount=19;p.tracks.forEach(t=>t.events=Array.from({length:76},(_,i)=>makeNote(t.id,60,i,1,p.tempo)));
- await loadScore(page,p);const before=await currentProject(page);await page.getByRole('button',{name:'Partition',exact:true}).click();await page.getByRole('tab',{name:'Mise en page de la partition'}).click();const d=page.locator('dialog');await d.getByLabel('Mesures par ligne',{exact:true}).fill('16');
+ await loadScore(page,p);const before=await currentProject(page);await openScoreLayout(page);const d=page.locator('dialog');await d.getByLabel('Mesures par ligne',{exact:true}).fill('16');
  await expect(d.getByRole('button',{name:'Appliquer la mise en page'})).toBeDisabled();await expect(d.locator('aside [role=alert]')).toContainText('Aperçu provisoire');await expect(d.locator('[data-note-id]')).toHaveCount(304);expect(await currentProject(page)).toEqual(before);
  await d.getByLabel('Mesures par ligne',{exact:true}).fill('4');await expect(d.getByRole('button',{name:'Appliquer la mise en page'})).toBeEnabled();await d.getByRole('button',{name:'Annuler l’aperçu'}).click();expect(await currentProject(page)).toEqual(before);
 });
