@@ -26,7 +26,10 @@ test('Mobile offline file workflow retains notes after 20 seconds and the select
  await expect(review.locator('ol strong').first()).not.toHaveText(solfa??'');
  await dialog.getByLabel('Tempo (noires/min)').fill('94');
  await dialog.getByRole('button',{name:'Créer la partition',exact:true}).click();
- await expect(page.getByRole('tab',{name:'Piano Roll'})).toBeVisible();
+ const roll=page.getByRole('region',{name:'Accès rapides'}).getByRole('button',{name:'Piano roll',exact:true});
+ await expect(roll).toBeVisible();
+ await roll.click();
+ await expect(page.locator('.composition .roll-viewport')).toBeVisible();
  const score=await currentProject(page);
  expect(score.tonic).toBe('Bb');expect(score.tempo).toBe(94);
  expect(score.tracks[0].events.map(n=>n.midiPitch)).toEqual([70,72,74,77]);expect(score.tracks[0].events[3].startTime).toBeGreaterThan(29.9);
